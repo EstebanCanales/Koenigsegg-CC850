@@ -1,6 +1,10 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  images: {
+    // AVIF primero (más liviano); WebP para navegadores que no lo soportan.
+    formats: ['image/avif', 'image/webp'],
+  },
   async headers() {
     // Los frames y fotos casi no cambian: el navegador los guarda una semana
     // para que la segunda visita no los vuelva a descargar.

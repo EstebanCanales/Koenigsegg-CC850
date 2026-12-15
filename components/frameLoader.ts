@@ -1,10 +1,32 @@
 // Carga de frames para las secuencias de scroll.
-// Elige un tamaño según la pantalla y la conexión, y descarga los frames
-// en segundo plano con pocas descargas a la vez, empezando por los más
-// cercanos al frame visible. No borra frames ya cargados, así que al
-// subir no se vuelve a descargar nada.
+// Elige tamaño (pantalla y conexión) y formato (AVIF si el navegador lo
+// soporta, si no WebP). Descarga en segundo plano con pocas descargas a la
+// vez: primero los frames junto al visible, luego un frame de cada 8, de
+// cada 4, de cada 2 y al final el resto. Así con internet lento la
+// animación ya se puede recorrer completa mientras se rellenan los huecos.
+// No borra frames ya cargados, así que al subir no se descarga nada.
 
 export type FrameSize = 'lg' | 'sm';
+export type FrameFormat = 'avif' | 'webp';
+
+// AVIF de 1x1 px: si el navegador lo decodifica, se usa AVIF.
+const AVIF_PROBE =
+  'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAKW1kYXQSAAoIGAAGiAhoNCAyExlHh4Yhh5555oAAAJBAyRxgimo=';
+
+let formatPromise: Promise<FrameFormat> | null = null;
+
+export function detectFrameFormat(): Promise<FrameFormat> {
+  if (typeof window === 'undefined') return Promise.resolve('webp');
+  if (!formatPromise) {
+    formatPromise = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img.naturalWidth > 0 ? 'avif' : 'webp');
+      img.onerror = () => resolve('webp');
+      img.src = AVIF_PROBE;
+    });
+  }
+  return formatPromise;
+}
 
 type NetworkInfo = { saveData?: boolean; effectiveType?: string };
 
@@ -18,9 +40,24 @@ export function pickFrameSize(): FrameSize {
   return window.innerWidth < 900 ? 'sm' : 'lg';
 }
 
-export function frameUrl(dir: string, size: FrameSize, frameNumber: number): string {
-  return `${dir}/${size}/frame_${String(frameNumber).padStart(4, '0')}.webp`;
+export function frameUrl(
+  dir: string,
+  size: FrameSize,
+  format: FrameFormat,
+  frameNumber: number,
+): string {
+  return `${dir}/${size}/frame_${String(frameNumber).padStart(4, '0')}.${format}`;
 }
+
+// 0 = un frame de cada 8, 1 = de cada 4, 2 = de cada 2, 3 = el resto.
+function detailLevel(index: number): number {
+  if (index % 8 === 0) return 0;
+  if (index % 4 === 0) return 1;
+  if (index % 2 === 0) return 2;
+  return 3;
+}
+
+const NEAR = 6;
 
 interface FrameLoaderOptions {
   count: number;
@@ -76,14 +113,16 @@ export function createFrameLoader({
     img.src = urlFor(index);
   };
 
-  // Siguiente frame a pedir: el más cercano al visible, con preferencia
-  // por los que vienen adelante en el scroll.
+  // Siguiente frame a pedir: los vecinos del visible van primero; después,
+  // de lo grueso a lo fino, y dentro de cada nivel el más cercano (con
+  // preferencia por los que vienen adelante en el scroll).
   const nextIndex = () => {
     let best = -1;
     let bestScore = Infinity;
     for (let i = 0; i < count; i++) {
       if (requested[i]) continue;
-      const score = i >= focus ? i - focus : (focus - i) * 2;
+      const distance = i >= focus ? i - focus : (focus - i) * 2;
+      const score = distance <= NEAR ? distance : (detailLevel(i) + 1) * count * 2 + distance;
       if (score < bestScore) {
         bestScore = score;
         best = i;

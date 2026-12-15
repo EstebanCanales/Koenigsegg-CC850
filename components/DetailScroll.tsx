@@ -1,6 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { createFrameLoader, frameUrl, pickFrameSize, type FrameLoader } from './frameLoader';
+import {
+  createFrameLoader,
+  detectFrameFormat,
+  frameUrl,
+  pickFrameSize,
+  type FrameLoader,
+} from './frameLoader';
 
 interface DetailScrollProps {
   /** Carpeta de la secuencia, por ejemplo /frames/video2 (con subcarpetas lg y sm). */
@@ -31,19 +37,26 @@ export default function DetailScroll({
 
   useEffect(() => {
     setIsPrimed(false);
-    const size = pickFrameSize();
-    const loader = createFrameLoader({
-      count: totalFrames,
-      urlFor: (index) => frameUrl(path, size, startFrame + index),
-      onLoad: (index) => {
-        if (index === 0) setIsPrimed(true);
-        redrawRef.current?.();
-      },
+    let cancelled = false;
+    let loader: FrameLoader | null = null;
+
+    detectFrameFormat().then((format) => {
+      if (cancelled) return;
+      const size = pickFrameSize();
+      loader = createFrameLoader({
+        count: totalFrames,
+        urlFor: (index) => frameUrl(path, size, format, startFrame + index),
+        onLoad: (index) => {
+          if (index === 0) setIsPrimed(true);
+          redrawRef.current?.();
+        },
+      });
+      loaderRef.current = loader;
     });
-    loaderRef.current = loader;
 
     return () => {
-      loader.destroy();
+      cancelled = true;
+      loader?.destroy();
       loaderRef.current = null;
     };
   }, [path, startFrame, totalFrames]);

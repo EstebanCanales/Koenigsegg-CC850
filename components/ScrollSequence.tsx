@@ -1,6 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { createFrameLoader, frameUrl, pickFrameSize, type FrameLoader } from './frameLoader';
+import {
+  createFrameLoader,
+  detectFrameFormat,
+  frameUrl,
+  pickFrameSize,
+  type FrameLoader,
+} from './frameLoader';
 
 const FRAME_COUNT = 233;
 const FRAME_DIR = '/frames/video1';
@@ -13,20 +19,27 @@ export default function ScrollSequence() {
   const [isPrimed, setIsPrimed] = useState(false);
 
   useEffect(() => {
-    const size = pickFrameSize();
-    const loader = createFrameLoader({
-      count: FRAME_COUNT,
-      urlFor: (index) => frameUrl(FRAME_DIR, size, index + 1),
-      onLoad: (index) => {
-        if (index === 0) setIsPrimed(true);
-        // Si llega un frame que faltaba, se vuelve a dibujar sin esperar al scroll.
-        redrawRef.current?.();
-      },
+    let cancelled = false;
+    let loader: FrameLoader | null = null;
+
+    detectFrameFormat().then((format) => {
+      if (cancelled) return;
+      const size = pickFrameSize();
+      loader = createFrameLoader({
+        count: FRAME_COUNT,
+        urlFor: (index) => frameUrl(FRAME_DIR, size, format, index + 1),
+        onLoad: (index) => {
+          if (index === 0) setIsPrimed(true);
+          // Si llega un frame que faltaba, se vuelve a dibujar sin esperar al scroll.
+          redrawRef.current?.();
+        },
+      });
+      loaderRef.current = loader;
     });
-    loaderRef.current = loader;
 
     return () => {
-      loader.destroy();
+      cancelled = true;
+      loader?.destroy();
       loaderRef.current = null;
     };
   }, []);
