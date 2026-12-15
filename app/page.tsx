@@ -117,6 +117,7 @@ export default function Home() {
             alt="Koenigsegg Exterior"
             fill
             sizes="100vw"
+            quality={88}
             className="object-cover mix-blend-multiply"
           />
           <div className="absolute bottom-12 left-12 max-w-lg text-white">
@@ -142,6 +143,7 @@ export default function Home() {
             alt="Koenigsegg Interior"
             fill
             sizes="100vw"
+            quality={88}
             className="object-cover mix-blend-multiply"
           />
           <div className="absolute top-[20%] right-12 -translate-y-1/2 z-10 text-right max-w-md text-white">
@@ -167,6 +169,7 @@ export default function Home() {
             alt="Koenigsegg Detail"
             fill
             sizes="100vw"
+            quality={88}
             className="object-cover mix-blend-multiply"
           />
           <div className="absolute bottom-12 left-12 z-10 max-w-md text-white">
