@@ -1,19 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-
-const LOAD_AHEAD = 14;
-const LOAD_BEHIND = 5;
-const MAX_CACHE_DISTANCE = 28;
-
-function pad(number: number, length: number): string {
-  let str = `${number}`;
-  while (str.length < length) {
-    str = `0${str}`;
-  }
-  return str;
-}
+import { createFrameLoader, frameUrl, pickFrameSize, type FrameLoader } from './frameLoader';
 
 interface DetailScrollProps {
+  /** Carpeta de la secuencia, por ejemplo /frames/video2 (con subcarpetas lg y sm). */
   path: string;
   startFrame: number;
   endFrame: number;
@@ -32,49 +22,29 @@ export default function DetailScroll({
 }: DetailScrollProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const cacheRef = useRef<Map<number, HTMLImageElement>>(new Map());
-  const loadingRef = useRef<Set<number>>(new Set());
+  const loaderRef = useRef<FrameLoader | null>(null);
+  const redrawRef = useRef<(() => void) | null>(null);
   const [isPrimed, setIsPrimed] = useState(false);
   const [currentTitleIdx, setCurrentTitleIdx] = useState(0);
 
   const totalFrames = endFrame - startFrame + 1;
 
   useEffect(() => {
-    cacheRef.current.clear();
-    loadingRef.current.clear();
     setIsPrimed(false);
-
-    let alive = true;
-
-    const loadFrame = (relativeIndex: number) => {
-      if (relativeIndex < 0 || relativeIndex >= totalFrames) return;
-      if (cacheRef.current.has(relativeIndex) || loadingRef.current.has(relativeIndex)) return;
-
-      loadingRef.current.add(relativeIndex);
-      const img = new Image();
-      const absoluteFrame = startFrame + relativeIndex;
-
-      img.onload = () => {
-        if (!alive) return;
-        cacheRef.current.set(relativeIndex, img);
-        loadingRef.current.delete(relativeIndex);
-        if (relativeIndex === 0) {
-          setIsPrimed(true);
-        }
-      };
-
-      img.onerror = () => {
-        loadingRef.current.delete(relativeIndex);
-      };
-
-      img.src = `${path}${pad(absoluteFrame, 4)}.png`;
-    };
-
-    // Start with first frame only.
-    loadFrame(0);
+    const size = pickFrameSize();
+    const loader = createFrameLoader({
+      count: totalFrames,
+      urlFor: (index) => frameUrl(path, size, startFrame + index),
+      onLoad: (index) => {
+        if (index === 0) setIsPrimed(true);
+        redrawRef.current?.();
+      },
+    });
+    loaderRef.current = loader;
 
     return () => {
-      alive = false;
+      loader.destroy();
+      loaderRef.current = null;
     };
   }, [path, startFrame, totalFrames]);
 
@@ -83,70 +53,19 @@ export default function DetailScroll({
 
     const canvas = canvasRef.current;
     const container = containerRef.current;
-    const firstFrame = cacheRef.current.get(0);
-    if (!canvas || !container || !firstFrame) return;
+    const loader = loaderRef.current;
+    const firstFrame = loader?.get(0);
+    if (!canvas || !container || !loader || !firstFrame) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    canvas.width = firstFrame.width;
-    canvas.height = firstFrame.height;
+    canvas.width = firstFrame.naturalWidth;
+    canvas.height = firstFrame.naturalHeight;
 
     let isActive = false;
     let ticking = false;
     let renderedFrame = -1;
-
-    const loadFrame = (relativeIndex: number) => {
-      if (relativeIndex < 0 || relativeIndex >= totalFrames) return;
-      if (cacheRef.current.has(relativeIndex) || loadingRef.current.has(relativeIndex)) return;
-
-      loadingRef.current.add(relativeIndex);
-      const img = new Image();
-      const absoluteFrame = startFrame + relativeIndex;
-
-      img.onload = () => {
-        cacheRef.current.set(relativeIndex, img);
-        loadingRef.current.delete(relativeIndex);
-      };
-
-      img.onerror = () => {
-        loadingRef.current.delete(relativeIndex);
-      };
-
-      img.src = `${path}${pad(absoluteFrame, 4)}.png`;
-    };
-
-    const ensureWindowLoaded = (center: number) => {
-      const start = Math.max(0, center - LOAD_BEHIND);
-      const end = Math.min(totalFrames - 1, center + LOAD_AHEAD);
-      for (let i = start; i <= end; i++) {
-        loadFrame(i);
-      }
-
-      for (const frameIndex of cacheRef.current.keys()) {
-        if (frameIndex === 0) continue;
-        if (Math.abs(frameIndex - center) > MAX_CACHE_DISTANCE) {
-          cacheRef.current.delete(frameIndex);
-        }
-      }
-    };
-
-    const nearestLoaded = (target: number) => {
-      if (cacheRef.current.has(target)) return target;
-
-      let offset = 1;
-      while (offset < totalFrames) {
-        const right = target + offset;
-        if (right < totalFrames && cacheRef.current.has(right)) return right;
-
-        const left = target - offset;
-        if (left >= 0 && cacheRef.current.has(left)) return left;
-
-        offset += 1;
-      }
-
-      return 0;
-    };
 
     const render = () => {
       const rect = container.getBoundingClientRect();
@@ -161,10 +80,10 @@ export default function DetailScroll({
       }
 
       const targetFrame = Math.min(Math.floor(progress * (totalFrames - 1)), totalFrames - 1);
-      ensureWindowLoaded(targetFrame);
+      loader.setFocus(targetFrame);
 
-      const frameToDraw = nearestLoaded(targetFrame);
-      const frame = cacheRef.current.get(frameToDraw);
+      const frameToDraw = loader.nearestLoaded(targetFrame);
+      const frame = loader.get(frameToDraw);
       if (frame && frameToDraw !== renderedFrame) {
         renderedFrame = frameToDraw;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -198,13 +117,28 @@ export default function DetailScroll({
 
     observer.observe(container);
 
-    ensureWindowLoaded(0);
+    // Esta secuencia está más abajo: empieza a bajar el resto de frames
+    // cuando la sección se acerca, para no competir con el hero.
+    const fillObserver = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          loader.fill();
+          fillObserver.disconnect();
+        }
+      },
+      { rootMargin: '200% 0px 200% 0px' },
+    );
+    fillObserver.observe(container);
+
     render();
 
+    redrawRef.current = onScroll;
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize);
 
     return () => {
+      redrawRef.current = null;
+      fillObserver.disconnect();
       observer.disconnect();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onResize);

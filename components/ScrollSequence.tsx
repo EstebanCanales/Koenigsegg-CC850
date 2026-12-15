@@ -1,58 +1,33 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { createFrameLoader, frameUrl, pickFrameSize, type FrameLoader } from './frameLoader';
 
 const FRAME_COUNT = 233;
-const PATH = '/frames/video1/frame_';
-const LOAD_AHEAD = 16;
-const LOAD_BEHIND = 6;
-const MAX_CACHE_DISTANCE = 36;
-
-function pad(number: number, length: number): string {
-  let str = `${number}`;
-  while (str.length < length) {
-    str = `0${str}`;
-  }
-  return str;
-}
+const FRAME_DIR = '/frames/video1';
 
 export default function ScrollSequence() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const cacheRef = useRef<Map<number, HTMLImageElement>>(new Map());
-  const loadingRef = useRef<Set<number>>(new Set());
+  const loaderRef = useRef<FrameLoader | null>(null);
+  const redrawRef = useRef<(() => void) | null>(null);
   const [isPrimed, setIsPrimed] = useState(false);
 
   useEffect(() => {
-    let alive = true;
-
-    const loadFrame = (frameIndex: number) => {
-      if (frameIndex < 0 || frameIndex >= FRAME_COUNT) return;
-      if (cacheRef.current.has(frameIndex) || loadingRef.current.has(frameIndex)) return;
-
-      loadingRef.current.add(frameIndex);
-      const img = new Image();
-
-      img.onload = () => {
-        if (!alive) return;
-        cacheRef.current.set(frameIndex, img);
-        loadingRef.current.delete(frameIndex);
-        if (frameIndex === 0) {
-          setIsPrimed(true);
-        }
-      };
-
-      img.onerror = () => {
-        loadingRef.current.delete(frameIndex);
-      };
-
-      img.src = `${PATH}${pad(frameIndex + 1, 4)}.png`;
-    };
-
-    // First paint fast: only first frame.
-    loadFrame(0);
+    const size = pickFrameSize();
+    const loader = createFrameLoader({
+      count: FRAME_COUNT,
+      urlFor: (index) => frameUrl(FRAME_DIR, size, index + 1),
+      onLoad: (index) => {
+        if (index === 0) setIsPrimed(true);
+        // Si llega un frame que faltaba, se vuelve a dibujar sin esperar al scroll.
+        redrawRef.current?.();
+      },
+    });
+    loaderRef.current = loader;
 
     return () => {
-      alive = false;
+      loader.destroy();
+      loaderRef.current = null;
     };
   }, []);
 
@@ -61,69 +36,19 @@ export default function ScrollSequence() {
 
     const canvas = canvasRef.current;
     const container = containerRef.current;
-    const firstFrame = cacheRef.current.get(0);
-    if (!canvas || !container || !firstFrame) return;
+    const loader = loaderRef.current;
+    const firstFrame = loader?.get(0);
+    if (!canvas || !container || !loader || !firstFrame) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    canvas.width = firstFrame.width;
-    canvas.height = firstFrame.height;
+    canvas.width = firstFrame.naturalWidth;
+    canvas.height = firstFrame.naturalHeight;
 
     let isActive = false;
     let ticking = false;
     let currentFrame = -1;
-
-    const loadFrame = (frameIndex: number) => {
-      if (frameIndex < 0 || frameIndex >= FRAME_COUNT) return;
-      if (cacheRef.current.has(frameIndex) || loadingRef.current.has(frameIndex)) return;
-
-      loadingRef.current.add(frameIndex);
-      const img = new Image();
-
-      img.onload = () => {
-        cacheRef.current.set(frameIndex, img);
-        loadingRef.current.delete(frameIndex);
-      };
-
-      img.onerror = () => {
-        loadingRef.current.delete(frameIndex);
-      };
-
-      img.src = `${PATH}${pad(frameIndex + 1, 4)}.png`;
-    };
-
-    const ensureWindowLoaded = (center: number) => {
-      const start = Math.max(0, center - LOAD_BEHIND);
-      const end = Math.min(FRAME_COUNT - 1, center + LOAD_AHEAD);
-      for (let i = start; i <= end; i++) {
-        loadFrame(i);
-      }
-
-      for (const frameIndex of cacheRef.current.keys()) {
-        if (frameIndex === 0) continue;
-        if (Math.abs(frameIndex - center) > MAX_CACHE_DISTANCE) {
-          cacheRef.current.delete(frameIndex);
-        }
-      }
-    };
-
-    const findNearestLoadedFrame = (target: number) => {
-      if (cacheRef.current.has(target)) return target;
-
-      let offset = 1;
-      while (offset < FRAME_COUNT) {
-        const right = target + offset;
-        if (right < FRAME_COUNT && cacheRef.current.has(right)) return right;
-
-        const left = target - offset;
-        if (left >= 0 && cacheRef.current.has(left)) return left;
-
-        offset += 1;
-      }
-
-      return 0;
-    };
 
     const render = () => {
       const scrollY = window.scrollY;
@@ -139,10 +64,10 @@ export default function ScrollSequence() {
       const animProgress = Math.min(progress / ANIMATION_END, 1);
       const targetFrame = Math.min(Math.floor(animProgress * FRAME_COUNT), FRAME_COUNT - 1);
 
-      ensureWindowLoaded(targetFrame);
+      loader.setFocus(targetFrame);
 
-      const frameToDraw = findNearestLoadedFrame(targetFrame);
-      const frame = cacheRef.current.get(frameToDraw);
+      const frameToDraw = loader.nearestLoaded(targetFrame);
+      const frame = loader.get(frameToDraw);
       if (frame && currentFrame !== frameToDraw) {
         currentFrame = frameToDraw;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -207,14 +132,16 @@ export default function ScrollSequence() {
 
     observer.observe(container);
 
-    // Prime next range after the first frame is visible.
-    ensureWindowLoaded(0);
+    // El hero está arriba: se baja toda la secuencia desde ya.
+    loader.fill();
     render();
 
+    redrawRef.current = onScroll;
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize);
 
     return () => {
+      redrawRef.current = null;
       observer.disconnect();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onResize);
