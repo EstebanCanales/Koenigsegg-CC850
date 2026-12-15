@@ -24,7 +24,7 @@ A machine born from obsession. 1,385 hp on E85. A transmission that acts as a 6-
 
 Scroll. And understand.
 
-![Koenigsegg CC850](./public/images/Demo.png)
+![Koenigsegg CC850](./public/images/demo.webp)
 
 
 <br />

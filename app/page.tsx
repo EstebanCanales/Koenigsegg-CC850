@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import ScrollSequence from "@/components/ScrollSequence";
@@ -91,7 +92,7 @@ export default function Home() {
       {/* 3. Detail Scroll: DYNAMIC MOVEMENT (BLOQUEADO POR SNAP) */}
       <section id="invention" className="scroll-mt-24 relative w-full">
         <DetailScroll
-          path="/frames/video2/frame_"
+          path="/frames/video2"
           startFrame={1}
           endFrame={121}
           height="500vh"
@@ -111,10 +112,12 @@ export default function Home() {
         className="scroll-mt-24 w-full bg-white overflow-hidden"
       >
         <div className="relative aspect-[21/9] w-full overflow-hidden bg-[#F3F4F3] border-y border-[#111111]/5">
-          <img
-            src="/images/image.png"
+          <Image
+            src="/images/exterior.webp"
             alt="Koenigsegg Exterior"
-            className="w-full h-full object-cover mix-blend-multiply"
+            fill
+            sizes="100vw"
+            className="object-cover mix-blend-multiply"
           />
           <div className="absolute bottom-12 left-12 max-w-lg text-white">
             <p className="text-[11px] tracking-[0.4em] uppercase mb-4 font-bold opacity-70">
@@ -134,10 +137,12 @@ export default function Home() {
         className="scroll-mt-24 w-full bg-white overflow-hidden"
       >
         <div className="relative aspect-[21/9] w-full overflow-hidden bg-[#F3F4F3] border-y border-[#111111]/5">
-          <img
-            src="/images/image copy 5.png"
+          <Image
+            src="/images/interior.webp"
             alt="Koenigsegg Interior"
-            className="w-full h-full object-cover  mix-blend-multiply"
+            fill
+            sizes="100vw"
+            className="object-cover mix-blend-multiply"
           />
           <div className="absolute top-[20%] right-12 -translate-y-1/2 z-10 text-right max-w-md text-white">
             <p className="text-[11px] tracking-[0.4em] uppercase mb-4 font-bold opacity-40">
@@ -157,10 +162,12 @@ export default function Home() {
         className="scroll-mt-24 w-full bg-white overflow-hidden"
       >
         <div className="relative aspect-21/9 w-full overflow-hidden bg-[#F3F4F3] border-y border-[#111111]/5">
-          <img
-            src="/images/image copy 4.png"
+          <Image
+            src="/images/detalle.webp"
             alt="Koenigsegg Detail"
-            className="w-full h-full object-cover mix-blend-multiply"
+            fill
+            sizes="100vw"
+            className="object-cover mix-blend-multiply"
           />
           <div className="absolute bottom-12 left-12 z-10 max-w-md text-white">
             <p className="text-[11px] tracking-[0.4em] uppercase mb-4 font-bold opacity-40">
