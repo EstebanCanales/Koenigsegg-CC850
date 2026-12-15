@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   images: {
     // AVIF primero (más liviano); WebP para navegadores que no lo soportan.
     formats: ['image/avif', 'image/webp'],
+    // Calidad alta para que las fotos se vean nítidas.
+    qualities: [75, 88],
   },
   async headers() {
     // Los frames y fotos casi no cambian: el navegador los guarda una semana
